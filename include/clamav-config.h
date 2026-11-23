@@ -512,7 +512,7 @@
 /* #undef LLVM_VERSION */
 
 /* Version number of package */
-#define VERSION "1.4.6"
+#define VERSION "1.4.7"
 
 /* Version suffix for package */
 #define VERSION_SUFFIX ""

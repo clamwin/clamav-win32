@@ -1,4 +1,4 @@
-# ClamAV native win32 port - 1.4.6
+# ClamAV native win32 port - 1.4.7
 
 Copyright (c) 2005-2026 Gianluigi Tiesi <sherpya@gmail.com>
 
