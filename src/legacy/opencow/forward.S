@@ -11,6 +11,7 @@
 .global __imp__SetCurrentDirectoryW@4
 .global __imp__RemoveDirectoryW@4
 .global __imp__MoveFileW@8
+.global __imp__MoveFileExW@12
 .global __imp__GetSystemDirectoryW@8
 .global __imp__GetShortPathNameW@12
 .global __imp__GetLongPathNameW@12
@@ -49,6 +50,8 @@ __imp__RemoveDirectoryW@4:
     .long _RemoveDirectoryW@4
 __imp__MoveFileW@8:
     .long _MoveFileW@8
+__imp__MoveFileExW@12:
+    .long _MoveFileExW@12
 __imp__GetSystemDirectoryW@8:
     .long _GetSystemDirectoryW@8
 __imp__GetShortPathNameW@12:

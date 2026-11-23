@@ -40,6 +40,7 @@
 #include <windows.h>
 #include <mbstring.h>
 #include <processenv.h>
+#include <string.h>
 
 #include "MbcsBuffer.h"
 
@@ -57,6 +58,24 @@
 // Globals
 
 extern int       g_nDebug;
+
+static LPCSTR win9x_file_path(CMbcsBuffer &buffer)
+{
+    char *path = buffer.get();
+    if (!path || strncmp(path, "\\\\?\\", 4) != 0 || !(::GetVersion() & 0x80000000UL))
+        return path;
+
+    // Rust normalizes relative paths with the extended-length prefix.
+    if (_strnicmp(path + 4, "UNC\\", 4) == 0)
+    {
+        path[6] = '\\';
+        return path + 6;
+    }
+    if (buffer.Length() >= 7 && path[5] == ':' && path[6] == '\\')
+        return path + 4;
+
+    return path;
+}
 
 // ----------------------------------------------------------------------------
 // API
@@ -204,7 +223,7 @@ CreateFileW(
     dwShareMode &= ~FILE_SHARE_DELETE;
     dwFlagsAndAttributes &= ~FILE_FLAG_BACKUP_SEMANTICS;
 
-    return ::CreateFileA(mbcsFileName, dwDesiredAccess, dwShareMode,
+    return ::CreateFileA(win9x_file_path(mbcsFileName), dwDesiredAccess, dwShareMode,
         lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes,
         hTemplateFile);
 }
@@ -350,7 +369,7 @@ DeleteFileW(
     if (!mbcsFileName.FromUnicode(lpFileName))
         return FALSE;
 
-    return ::DeleteFileA(mbcsFileName);
+    return ::DeleteFileA(win9x_file_path(mbcsFileName));
 }
 
 // EndUpdateResourceA
@@ -1390,6 +1409,34 @@ MoveFileW(
         return FALSE;
 
     return ::MoveFileA(mbcsExistingFileName, mbcsNewFileName);
+}
+
+BOOL WINAPI
+MoveFileExW(
+    IN LPCWSTR lpExistingFileName,
+    IN LPCWSTR lpNewFileName,
+    IN DWORD dwFlags
+    )
+{
+    CMbcsBuffer mbcsExistingFileName;
+    if (!mbcsExistingFileName.FromUnicode(lpExistingFileName))
+        return FALSE;
+
+    CMbcsBuffer mbcsNewFileName;
+    if (!mbcsNewFileName.FromUnicode(lpNewFileName))
+        return FALSE;
+
+    LPCSTR existingPath = win9x_file_path(mbcsExistingFileName);
+    LPCSTR newPath = win9x_file_path(mbcsNewFileName);
+    BOOL result = ::MoveFileExA(existingPath, newPath, dwFlags);
+    if (!result && dwFlags == MOVEFILE_REPLACE_EXISTING &&
+        GetLastError() == ERROR_CALL_NOT_IMPLEMENTED)
+    {
+        // CDIFF removes the old file before moving its replacement into place.
+        return ::MoveFileA(existingPath, newPath);
+    }
+
+    return result;
 }
 
 //TODO: MSLU adds support for CP_UTF7 and CP_UTF8 to Windows 95
