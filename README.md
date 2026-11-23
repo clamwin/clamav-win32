@@ -35,7 +35,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 - pcre2: 10.49
 - Winpthreads: from MinGW-W64 v13.0.0
 - zlib: 1.4
-- UnRAR: 7.2.7
+- UnRAR: 7.3.2
 - Opencow (custom build) on Win9x
 
 ## Getting sources
