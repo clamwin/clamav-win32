@@ -38,7 +38,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 - pcre2: 10.49
 - PDCurses: git-6ba6df38
 - Winpthreads: from MinGW-W64 v13.0.0
-- zlib: 1.3.2
+- zlib: 1.4
 - zlib-ng: 2.3.3
 - UnRAR: 7.2.7
 - Opencow (custom build) on Win9x
