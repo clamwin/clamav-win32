@@ -1,4 +1,4 @@
-# ClamAV native win32 port - 1.5.2
+# ClamAV native win32 port - 1.5.5
 
 Copyright (c) 2005-2026 Gianluigi Tiesi <sherpya@gmail.com>
 
@@ -41,7 +41,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 - zlib: 1.4
 - zlib-ng: 2.3.3
 - UnRAR: 7.3.2
-- Opencow (custom build) on Win9x
 
 ## Getting sources
 
