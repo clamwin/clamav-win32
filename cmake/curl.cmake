@@ -1,10 +1,12 @@
 set(CURL_DIR ${3RDPARTY_DIR}/curl)
 
-set(HTTP_ONLY ON)
+# curl 8.23 removed HTTP_ONLY. Keep the HTTP and HTTPS protocol set.
+foreach(protocol DICT FILE FTP GOPHER IMAP IPFS LDAP LDAPS MQTT POP3 RTSP SMTP TELNET TFTP WEBSOCKETS)
+    set(CURL_DISABLE_${protocol} ON)
+endforeach()
 
 set(CURL_DISABLE_KERBEROS_AUTH ON)
 set(CURL_DISABLE_AWS ON)
-set(CURL_DISABLE_WEBSOCKETS ON)
 
 set(USE_NGHTTP2 OFF)
 set(USE_NGTCP2 OFF)
@@ -56,9 +58,10 @@ add_subdirectory(${CURL_DIR} EXCLUDE_FROM_ALL)
 target_include_directories(libcurl_object PRIVATE ${OPENSSL_INCLUDE_DIR})
 
 if(CLAMWIN_WINDOWS_VERSION LESS_EQUAL 0x0501)
+    # Keep the Windows version check and its caller on the same legacy path.
     set_source_files_properties(
         ${CURL_DIR}/lib/curlx/version_win32.c
-        ${CURL_DIR}/lib/system_win32.c
+        ${CURL_DIR}/lib/easy.c
         DIRECTORY ${CURL_DIR}/lib
         PROPERTIES COMPILE_DEFINITIONS "CURL_WINDOWS_UWP"
     )
