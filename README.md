@@ -32,7 +32,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 - curl: 8.23.0
 - json-c: 0.19-20260627
 - libxml2: 2.15.4
-- pcre2: 10.48
+- pcre2: 10.49
 - Winpthreads: from MinGW-W64 v13.0.0
 - zlib: 1.3.2
 - UnRAR: 7.2.7
