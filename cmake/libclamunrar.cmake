@@ -1,5 +1,3 @@
-enable_language(C ASM)
-
 set(UNRAR_DIR ${3RDPARTY_DIR}/unrar)
 set(UNRAR_DEFINES
     CLAMAV
