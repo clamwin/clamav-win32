@@ -93,16 +93,16 @@ CMbcsBuffer::FromUnicode(
     if (aRequiredLen > aMinCapacity)
         aMinCapacity = aRequiredLen;
 
-    mLength = aRequiredLen - 1; // don't include the null byte
-
     if (!SetCapacity(aMinCapacity)) {
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         errno = ENOMEM;
         return false;
     }
 
-    ::WideCharToMultiByte(CP_ACP, 0, aString, aStringLen,
-        mBuffer, mBufferSize, NULL, NULL);
+    if (!::WideCharToMultiByte(CP_ACP, 0, aString, aStringLen,
+        mBuffer, mBufferSize, NULL, NULL))
+        return false;
+    mLength = aRequiredLen - 1; // Length excludes the terminating byte.
 
     return true;
 }

@@ -40,6 +40,7 @@
 #include <windows.h>
 #include <winreg.h>
 #include <lmcons.h>
+#include <limits.h>
 
 #include "MbcsBuffer.h"
 
@@ -182,141 +183,123 @@ RegDeleteValueW(
     return ::RegDeleteValueA(hKey, mbcsValueName);
 }
 
-LONG APIENTRY
-RegEnumKeyExW(
-    IN HKEY hKey,
-    IN DWORD dwIndex,
-    OUT LPWSTR lpName,
-    IN OUT LPDWORD lpcbName,
-    IN LPDWORD lpReserved,
-    IN OUT LPWSTR lpClass,
-    IN OUT LPDWORD lpcbClass,
-    OUT PFILETIME lpftLastWriteTime
-    )
+static bool isString(DWORD type)
 {
-    CMbcsBuffer mbcsName;
-    if (!mbcsName.SetCapacity(*lpcbName))
-        return ERROR_NOT_ENOUGH_MEMORY;
+    return type == REG_SZ || type == REG_EXPAND_SZ || type == REG_MULTI_SZ;
+}
 
-    CMbcsBuffer mbcsClass;
-    if (lpClass && lpcbClass) {
-        if (!mbcsClass.SetCapacity(*lpcbClass))
+// The caller reserves two extra bytes after the payload.
+static DWORD terminateString(char *text, DWORD bytes, DWORD type)
+{
+    if (!bytes || text[bytes - 1]) text[bytes++] = 0;
+    if (type == REG_MULTI_SZ && (bytes < 2 || text[bytes - 2])) text[bytes++] = 0;
+    return bytes;
+}
+
+static LONG queryValue(HKEY key, LPCSTR ansiName, LPDWORD reserved,
+    LPDWORD type, LPBYTE data, LPDWORD size)
+{
+    CMbcsBuffer raw;
+    if (data && !size) return ERROR_INVALID_PARAMETER;
+    DWORD kind, bytes = 0;
+    LONG err = RegQueryValueExA(key, ansiName, reserved, &kind, NULL, &bytes);
+    if (err) return err;
+    if (type) *type = kind;
+    if (!size) return ERROR_SUCCESS;
+    if (!data && !isString(kind)) {
+        *size = bytes;
+        return ERROR_SUCCESS;
+    }
+
+    // Both calls must report UTF-16 bytes, including embedded terminators.
+    // Reserve room to terminate strings stored without their final NULs.
+    do {
+        if (bytes > INT_MAX - 2 || !raw.SetCapacity(bytes + 2))
             return ERROR_NOT_ENOUGH_MEMORY;
+        DWORD available = raw.BufferSize() - 2;
+        bytes = available;
+        err = RegQueryValueExA(key, ansiName, reserved, &kind, (LPBYTE)raw.get(), &bytes);
+        if (err == ERROR_MORE_DATA && bytes <= available) return err;
+    } while (err == ERROR_MORE_DATA);
+    if (err) return err;
+    if (type) *type = kind;
+
+    DWORD needed = bytes;
+    if (isString(kind)) {
+        bytes = terminateString(raw, bytes, kind);
+        int chars = MultiByteToWideChar(CP_ACP, 0, raw, bytes, NULL, 0);
+        if (!chars) return GetLastError();
+        needed = (DWORD)chars * sizeof(WCHAR);
     }
-    else {
-        mbcsClass.SetNull();
+    DWORD capacity = data ? *size : 0;
+    *size = needed;
+    if (!data) return ERROR_SUCCESS;
+    if (capacity < needed) return ERROR_MORE_DATA;
+    if (isString(kind)) {
+        if (!MultiByteToWideChar(CP_ACP, 0, raw, bytes, (LPWSTR)data, needed / sizeof(WCHAR)))
+            return GetLastError();
+    } else {
+        memcpy(data, raw.get(), bytes);
     }
+    return ERROR_SUCCESS;
+}
 
-    DWORD dwNameSize = mbcsName.BufferSize();
-    DWORD dwClassSize = mbcsClass.BufferSize();
-    LONG lResult = ::RegEnumKeyExA(hKey, dwIndex, mbcsName, &dwNameSize,
-        lpReserved, mbcsClass, mbcsClass ? &dwClassSize : NULL, lpftLastWriteTime);
-    if (lResult != ERROR_SUCCESS && lResult != ERROR_MORE_DATA)
-        return lResult;
+// Registry name lengths exclude the NUL. The destination capacity includes it.
+static LONG decodeName(const char *text, LPWSTR dest, LPDWORD count)
+{
+    int needed = MultiByteToWideChar(CP_ACP, 0, text, -1, NULL, 0);
+    if (!needed) return GetLastError();
+    DWORD capacity = *count;
+    *count = needed - 1;
+    if (!dest) return ERROR_SUCCESS;
+    if (capacity < (DWORD)needed) return ERROR_MORE_DATA;
+    return MultiByteToWideChar(CP_ACP, 0, text, -1, dest, needed) ? ERROR_SUCCESS : GetLastError();
+}
 
-    int nChars = ::MultiByteToWideChar(CP_ACP, 0, mbcsName, dwNameSize, lpName, *lpcbName);
-    *lpcbName = nChars - 1; // don't include null terminator
-
-    if (mbcsClass) {
-        nChars = ::MultiByteToWideChar(CP_ACP, 0, mbcsClass, dwClassSize, lpClass, *lpcbClass);
-        *lpcbClass = nChars - 1; // don't include null terminator
-    }
-
-    return lResult;
+static bool reserveName(CMbcsBuffer& buf, DWORD chars)
+{
+    // Windows 9x ANSI code pages use at most two bytes per UTF-16 code unit.
+    return chars <= (INT_MAX - 1) / 2 && buf.SetCapacity(chars * 2 + 1);
 }
 
 LONG APIENTRY
-RegEnumKeyW(
-    IN HKEY hKey,
-    IN DWORD dwIndex,
-    OUT LPWSTR lpName,
-    IN DWORD cbName
-    )
+RegEnumKeyExW(HKEY key, DWORD index, LPWSTR name, LPDWORD nameSize,
+    LPDWORD reserved, LPWSTR cls, LPDWORD classSize, PFILETIME modified)
 {
-    CMbcsBuffer mbcsName;
-    if (!mbcsName.SetCapacity(cbName))
+    CMbcsBuffer ansiName, ansiClass;
+    if (!name || !nameSize || (cls && !classSize)) return ERROR_INVALID_PARAMETER;
+    if (!reserveName(ansiName, *nameSize) || (cls && !reserveName(ansiClass, *classSize)))
         return ERROR_NOT_ENOUGH_MEMORY;
-
-    LONG lResult = ::RegEnumKeyA(hKey, dwIndex, mbcsName, mbcsName.BufferSize());
-    if (lResult != ERROR_SUCCESS && lResult != ERROR_MORE_DATA)
-        return lResult;
-
-    ::MultiByteToWideChar(CP_ACP, 0, mbcsName, -1, lpName, cbName);
-    return lResult;
+    DWORD n = ansiName.BufferSize(), c = ansiClass.BufferSize();
+    LONG err = RegEnumKeyExA(key, index, ansiName, &n, reserved,
+        cls ? ansiClass.get() : NULL, classSize ? &c : NULL, modified);
+    if (err) return err;
+    err = decodeName(ansiName, name, nameSize);
+    if (err || !classSize) return err;
+    if (cls) return decodeName(ansiClass, cls, classSize);
+    *classSize = c;
+    return ERROR_SUCCESS;
 }
 
 LONG APIENTRY
-RegEnumValueW(
-    IN HKEY hKey,
-    IN DWORD dwIndex,
-    OUT LPWSTR lpValueName,
-    IN OUT LPDWORD lpcbValueName,
-    IN LPDWORD lpReserved,
-    OUT LPDWORD lpType,
-    OUT LPBYTE lpData,
-    IN OUT LPDWORD lpcbData
-    )
+RegEnumKeyW(HKEY key, DWORD index, LPWSTR name, DWORD capacity)
 {
-    CMbcsBuffer mbcsValueName;
-    if (!mbcsValueName.SetCapacity(*lpcbValueName))
-        return ERROR_NOT_ENOUGH_MEMORY;
+    return RegEnumKeyExW(key, index, name, &capacity, NULL, NULL, NULL, NULL);
+}
 
-    CMbcsBuffer mbcsData;
-    if (lpData) {
-        if (!mbcsData.SetCapacity(*lpcbData))
-            return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    else {
-        mbcsData.SetNull();
-    }
-
-    DWORD dwType;
-    DWORD dwValueNameLen = mbcsValueName.BufferSize();
-    DWORD dwDataLen = mbcsData.BufferSize();
-    LONG lResult = ::RegEnumValueA(hKey, dwIndex, mbcsValueName, &dwValueNameLen,
-        lpReserved, &dwType, (LPBYTE) mbcsData.get(), &dwDataLen);
-    if (lResult != ERROR_SUCCESS)
-        return lResult;
-
-    int nChars = ::MultiByteToWideChar(CP_ACP, 0, mbcsValueName, dwValueNameLen, lpValueName, *lpcbValueName);
-    *lpcbValueName = nChars - 1; // don't include null terminator
-
-    if (lpType)
-        *lpType = dwType;
-
-    if (mbcsData) {
-        int len, nConvertLen = -1;
-        switch (dwType) {
-        case REG_EXPAND_SZ:
-        case REG_SZ:
-            nConvertLen = ::lstrlenA(mbcsData) + 1;
-            break;
-        case REG_MULTI_SZ:
-            nConvertLen = 0;
-            len = ::lstrlenA(mbcsData);
-            while (len > 0) {
-                nConvertLen += len + 1;
-                len = ::lstrlenA(mbcsData.get() + nConvertLen);
-            }
-            ++nConvertLen;
-        }
-
-        // if we have a value > 0 for convert len then we have a string to convert
-        if (nConvertLen > 0) {
-            nChars = ::MultiByteToWideChar(CP_ACP, 0, mbcsData, nConvertLen,
-                (wchar_t*) lpData, (*lpcbData)/sizeof(wchar_t));
-            *lpcbData = nChars; // include NULL
-        }
-        else {
-            ::CopyMemory(lpData, mbcsData.get(), dwDataLen);
-            *lpcbData = dwDataLen;
-        }
-    }
-    else if (lpcbData) {
-        *lpcbData = dwDataLen;
-    }
-
-    return lResult;
+LONG APIENTRY
+RegEnumValueW(HKEY key, DWORD index, LPWSTR name, LPDWORD nameSize,
+    LPDWORD reserved, LPDWORD type, LPBYTE data, LPDWORD size)
+{
+    CMbcsBuffer ansiName;
+    if (!name || !nameSize || (data && !size)) return ERROR_INVALID_PARAMETER;
+    if (!reserveName(ansiName, *nameSize)) return ERROR_NOT_ENOUGH_MEMORY;
+    DWORD n = ansiName.BufferSize();
+    LONG err = RegEnumValueA(key, index, ansiName, &n, reserved, type, NULL, NULL);
+    if (err) return err;
+    err = decodeName(ansiName, name, nameSize);
+    if (err || !size) return err;
+    return queryValue(key, ansiName, NULL, type, data, size);
 }
 
 LONG APIENTRY
@@ -374,117 +357,35 @@ RegOpenKeyW(
 }
 
 LONG APIENTRY
-RegQueryInfoKeyW(
-    IN HKEY hKey,
-    OUT LPWSTR lpClass,
-    IN OUT LPDWORD lpcbClass,
-    IN LPDWORD lpReserved,
-    OUT LPDWORD lpcSubKeys,
-    OUT LPDWORD lpcbMaxSubKeyLen,
-    OUT LPDWORD lpcbMaxClassLen,
-    OUT LPDWORD lpcValues,
-    OUT LPDWORD lpcbMaxValueNameLen,
-    OUT LPDWORD lpcbMaxValueLen,
-    OUT LPDWORD lpcbSecurityDescriptor,
-    OUT PFILETIME lpftLastWriteTime
-    )
+RegQueryInfoKeyW(HKEY key, LPWSTR cls, LPDWORD classSize, LPDWORD reserved,
+    LPDWORD keys, LPDWORD maxKey, LPDWORD maxClass, LPDWORD values,
+    LPDWORD maxName, LPDWORD maxData, LPDWORD security, PFILETIME modified)
 {
-    CMbcsBuffer mbcsClass;
-    if (lpClass && lpcbClass) {
-        if (!mbcsClass.SetCapacity(*lpcbClass))
-            return ERROR_NOT_ENOUGH_MEMORY;
+    CMbcsBuffer ansiClass;
+    if (cls && !classSize) return ERROR_INVALID_PARAMETER;
+    if (cls && !reserveName(ansiClass, *classSize)) return ERROR_NOT_ENOUGH_MEMORY;
+    DWORD n = ansiClass.BufferSize();
+    LONG err = RegQueryInfoKeyA(key, cls ? ansiClass.get() : NULL, classSize ? &n : NULL,
+        reserved, keys, maxKey, maxClass, values, maxName, maxData, security, modified);
+    if (err) return err;
+    if (maxData) {
+        // Allow for UTF-16 expansion and two missing terminators in stored strings.
+        if (*maxData > MAXDWORD / sizeof(WCHAR) - 2) return ERROR_ARITHMETIC_OVERFLOW;
+        *maxData = (*maxData + 2) * sizeof(WCHAR);
     }
-    else {
-        mbcsClass.SetNull();
-    }
-
-    DWORD dwClassSize = mbcsClass.BufferSize();
-    LONG lResult = ::RegQueryInfoKeyA(hKey, mbcsClass, mbcsClass ? &dwClassSize : NULL,
-        lpReserved, lpcSubKeys, lpcbMaxSubKeyLen, lpcbMaxClassLen, lpcValues,
-        lpcbMaxValueNameLen, lpcbMaxValueLen, lpcbSecurityDescriptor,
-        lpftLastWriteTime);
-    if (lResult != ERROR_SUCCESS) {
-        if (lResult == ERROR_MORE_DATA && mbcsClass)
-            *lpcbMaxClassLen = dwClassSize;
-        return lResult;
-    }
-
-    if (mbcsClass) {
-        int nChars = ::MultiByteToWideChar(CP_ACP, 0, mbcsClass, dwClassSize, lpClass, *lpcbClass);
-        *lpcbClass = nChars - 1; // don't include null terminator
-    }
-
-    return lResult;
+    if (!classSize) return ERROR_SUCCESS;
+    if (cls) return decodeName(ansiClass, cls, classSize);
+    *classSize = n;
+    return ERROR_SUCCESS;
 }
 
-// RegQueryMultipleValuesW
-
 LONG APIENTRY
-RegQueryValueExW(
-    IN HKEY hKey,
-    IN LPCWSTR lpValueName,
-    IN LPDWORD lpReserved,
-    OUT LPDWORD lpType,
-    IN OUT LPBYTE lpData,
-    IN OUT LPDWORD lpcbData
-    )
+RegQueryValueExW(HKEY key, LPCWSTR name, LPDWORD reserved,
+    LPDWORD type, LPBYTE data, LPDWORD size)
 {
-    CMbcsBuffer mbcsValueName;
-    if (!mbcsValueName.FromUnicode(lpValueName))
-        return ERROR_NOT_ENOUGH_MEMORY;
-
-    CMbcsBuffer mbcsData;
-    if (lpData) {
-        if (!mbcsData.SetCapacity(*lpcbData))
-            return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    else {
-        mbcsData.SetNull();
-    }
-
-    DWORD dwType;
-    DWORD dwDataLen = mbcsData.BufferSize();
-    LONG lResult = ::RegQueryValueExA(hKey, mbcsValueName, lpReserved,
-        &dwType, (LPBYTE) mbcsData.get(), &dwDataLen);
-    if (lResult != ERROR_SUCCESS)
-        return lResult;
-
-    if (lpType)
-        *lpType = dwType;
-
-    if (mbcsData) {
-        int len, nConvertLen = -1;
-        switch (dwType) {
-        case REG_EXPAND_SZ:
-        case REG_SZ:
-            nConvertLen = ::lstrlenA(mbcsData) + 1;
-            break;
-        case REG_MULTI_SZ:
-            nConvertLen = 0;
-            len = ::lstrlenA(mbcsData);
-            while (len > 0) {
-                nConvertLen += len + 1;
-                len = ::lstrlenA(mbcsData.get() + nConvertLen);
-            }
-            ++nConvertLen;
-        }
-
-        // if we have a value > 0 for convert len then we have a string to convert
-        if (nConvertLen > 0) {
-            int nChars = ::MultiByteToWideChar(CP_ACP, 0, mbcsData, nConvertLen,
-                (wchar_t*) lpData, (*lpcbData)/sizeof(wchar_t));
-            *lpcbData = nChars; // include NULL
-        }
-        else {
-            ::CopyMemory(lpData, mbcsData.get(), dwDataLen);
-            *lpcbData = dwDataLen;
-        }
-    }
-    else if (lpcbData) {
-        *lpcbData = dwDataLen;
-    }
-
-    return lResult;
+    CMbcsBuffer ansiName;
+    if (!ansiName.FromUnicode(name)) return ERROR_NOT_ENOUGH_MEMORY;
+    return queryValue(key, ansiName, reserved, type, data, size);
 }
 
 LONG APIENTRY
@@ -562,29 +463,25 @@ RegSaveKeyW(
 }
 
 LONG APIENTRY
-RegSetValueExW(
-    IN HKEY hKey,
-    IN LPCWSTR lpValueName,
-    IN DWORD Reserved,
-    IN DWORD dwType,
-    IN CONST BYTE* lpData,
-    IN DWORD cbData
-    )
+RegSetValueExW(HKEY key, LPCWSTR name, DWORD reserved,
+    DWORD type, const BYTE *data, DWORD size)
 {
-    CMbcsBuffer mbcsValueName;
-    if (!mbcsValueName.FromUnicode(lpValueName))
-        return ERROR_NOT_ENOUGH_MEMORY;
-
-    CMbcsBuffer mbcsData;
-    CONST BYTE* pData = lpData;
-    if (dwType == REG_EXPAND_SZ || dwType == REG_SZ || dwType == REG_MULTI_SZ) {
-        if (!mbcsData.FromUnicode((LPCWSTR)lpData, cbData/sizeof(wchar_t)))
+    CMbcsBuffer ansiName, encoded;
+    if (!ansiName.FromUnicode(name)) return ERROR_NOT_ENOUGH_MEMORY;
+    if (!isString(type)) return RegSetValueExA(key, ansiName, reserved, type, data, size);
+    int bytes = 0;
+    if (size) {
+        if (!data || size % sizeof(WCHAR)) return ERROR_INVALID_DATA;
+        int chars = size / sizeof(WCHAR);
+        bytes = WideCharToMultiByte(CP_ACP, 0, (LPCWSTR)data, chars, NULL, 0, NULL, NULL);
+        if (!bytes) return GetLastError();
+        if (bytes > INT_MAX - 2 || !encoded.SetCapacity(bytes + 2))
             return ERROR_NOT_ENOUGH_MEMORY;
-        cbData = mbcsData.Length() + 1;
-        pData = (CONST BYTE*) mbcsData.get();
+        if (!WideCharToMultiByte(CP_ACP, 0, (LPCWSTR)data, chars, encoded, bytes, NULL, NULL))
+            return GetLastError();
     }
-
-    return ::RegSetValueExA(hKey, mbcsValueName, Reserved, dwType, pData, cbData);
+    size = terminateString(encoded, bytes, type);
+    return RegSetValueExA(key, ansiName, reserved, type, (const BYTE *)encoded.get(), size);
 }
 
 LONG APIENTRY
