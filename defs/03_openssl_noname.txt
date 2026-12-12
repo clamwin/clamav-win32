@@ -218,6 +218,7 @@ SSL_read
 SSL_SESSION_free
 SSL_SESSION_get_max_early_data
 SSL_SESSION_get_timeout
+SSL_session_reused
 SSL_set0_rbio
 SSL_set0_wbio
 SSL_set_alpn_protos
