@@ -2,3 +2,6 @@
 /.vscode
 /.idea
 *.o
+
+3rdparty/PDCurses/
+3rdparty/zlib-ng/
