@@ -43,6 +43,12 @@ add_library(libclamunrar SHARED
     ${CLAMWIN_DIR}/libclamunrar.def
 )
 
+target_compile_options(libclamunrar PRIVATE
+    $<$<COMPILE_LANG_AND_ID:CXX,Clang,GNU>:-Wno-dangling-else>
+    $<$<COMPILE_LANG_AND_ID:CXX,Clang,GNU>:-Wno-switch>
+    $<$<COMPILE_LANG_AND_ID:CXX,Clang>:-Wno-logical-not-parentheses>
+)
+
 if(CLAMAV_ARCH STREQUAL "aarch64")
     target_compile_options(libclamunrar PRIVATE
         $<$<COMPILE_LANG_AND_ID:CXX,Clang>:-march=armv8-a+crc+crypto>

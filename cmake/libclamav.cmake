@@ -56,6 +56,14 @@ if(WITH_WINPTHREADS)
     message(STATUS "Building Winpthreads")
     file(GLOB winpthreads_headers ${WINPTHREADS_DIR}/src/*.h)
     file(GLOB winpthreads_sources ${WINPTHREADS_DIR}/src/*.c)
+    if(MINGW)
+        # Winpthreads defines WIN32_LEAN_AND_MEAN and needs IN_WINPTHREAD before time.h.
+        # Avoid including json-c's config.h from the shared include path.
+        set_source_files_properties(${winpthreads_sources} PROPERTIES
+            COMPILE_DEFINITIONS IN_WINPTHREAD
+            COMPILE_OPTIONS "-UWIN32_LEAN_AND_MEAN;-UHAVE_CONFIG_H"
+        )
+    endif()
     source_group("Winpthreads Files" FILES ${winpthreads_headers} ${winpthreads_sources})
     list(APPEND libclamav_win32_sources ${winpthreads_headers} ${winpthreads_sources})
     install(FILES ${WINPTHREADS_DIR}/COPYING DESTINATION ${CMAKE_INSTALL_PREFIX}/copyright RENAME winpthreads.txt)

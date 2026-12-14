@@ -57,6 +57,20 @@ message(STATUS "==== Adding subproject curl ====")
 add_subdirectory(${CURL_DIR} EXCLUDE_FROM_ALL)
 target_include_directories(libcurl_object PRIVATE ${OPENSSL_INCLUDE_DIR})
 
+# curl's PickyWarnings re-enables enum conversions after the inherited options.
+if(CLAMWIN_C_ENUM_OPTION)
+    get_target_property(curl_options libcurl_object COMPILE_OPTIONS)
+    list(REMOVE_ITEM curl_options "${CLAMWIN_C_ENUM_OPTION}")
+    set_property(TARGET libcurl_object PROPERTY COMPILE_OPTIONS "${curl_options}" "${CLAMWIN_C_ENUM_OPTION}")
+endif()
+
+if(MINGW AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    check_c_compiler_flag(-Wcast-function-type-strict HAVE_WCAST_FUNCTION_TYPE_STRICT)
+    if(HAVE_WCAST_FUNCTION_TYPE_STRICT)
+        target_compile_options(libcurl_object PRIVATE -Wno-cast-function-type-strict)
+    endif()
+endif()
+
 if(CLAMWIN_WINDOWS_VERSION LESS_EQUAL 0x0501)
     # Keep the Windows version check and its caller on the same legacy path.
     set_source_files_properties(
