@@ -250,13 +250,13 @@ void WINAPI ServiceMain(DWORD dwArgc, LPWSTR *lpszArgv)
 
     if (!(svc_handle = RegisterServiceCtrlHandler(DT->lpServiceName, ServiceCtrlHandler)))
     {
-        logg(LOGG_ERROR, "[service] RegisterServiceCtrlHandler() failed with %d\n", GetLastError());
+        logg(LOGG_ERROR, "[service] RegisterServiceCtrlHandler() failed with %lu\n", GetLastError());
         exit(1);
     }
 
     if (!SetServiceStatus(svc_handle, &svc))
     {
-        logg(LOGG_ERROR, "[service] SetServiceStatus() failed with %d\n", GetLastError());
+        logg(LOGG_ERROR, "[service] SetServiceStatus() failed with %lu\n", GetLastError());
         exit(1);
     }
 

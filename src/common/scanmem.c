@@ -194,7 +194,7 @@ static int walkmodules(proc_callback callback, void *data, struct mem_info *info
     PROCESSENTRY32 ps;
     MODULEENTRY32 me32;
     MODULEINFO mi;
-    int i, j;
+    size_t i, j;
 
     logg(LOGG_INFO, " *** Memory Scan: using PSAPI ***\n\n");
 
@@ -483,8 +483,6 @@ static cl_error_t scanfile(
     bool action_source_open_failed = false;
     bool scan_uses_action_source = false;
     cl_error_t action_source_status = CL_SUCCESS;
-    int scan_errors_before = 0;
-    int scan_result        = 0;
 
     cl_verdict_t verdict   = CL_VERDICT_NOTHING_FOUND;
     const char *alert_name = NULL;
@@ -538,6 +536,9 @@ static cl_error_t scanfile(
 
     if (info->d)
     { // clamdscan
+        int scan_errors = 0;
+        int scan_result;
+
         if (scan_uses_action_source)
         {
 #ifdef HAVE_FD_PASSING
@@ -567,15 +568,15 @@ static cl_error_t scanfile(
                 action_source_close(&action_source);
             return CL_EOPEN;
         }
-        scan_errors_before = info->errors;
-        scan_result        = dsresult(sock, scantype, scan_path, scan_uses_action_source ? &action_source : NULL, false, NULL, &info->errors, clamdopts);
+        scan_result = dsresult(sock, scantype, scan_path, scan_uses_action_source ? &action_source : NULL, false, NULL, &scan_errors, clamdopts);
+        info->errors += (unsigned int)scan_errors;
         if (scan_result > 0)
         {
             info->ifiles++;
             status   = CL_VIRUS;
             infected = 1;
         }
-        else if ((scan_result < 0) || (info->errors > scan_errors_before))
+        else if ((scan_result < 0) || (scan_errors > 0))
         {
             status = CL_EOPEN;
         }
@@ -711,7 +712,7 @@ static int scanmem_cb(PROCESSENTRY32 ProcStruct, MODULEENTRY32 me32, void *data,
     char modulenameA[MAX_PATH + 1];
     if (!WideCharToMultiByte(CP_ACP, 0, modulename, -1, modulenameA, MAX_PATH, NULL, NULL))
     {
-        logg(LOGG_ERROR, "WideCharToMultiByte failed %ld\n", GetLastError());
+        logg(LOGG_ERROR, "WideCharToMultiByte failed %lu\n", GetLastError());
         return 0;
     }
 
@@ -805,12 +806,12 @@ static int scanmem_cb(PROCESSENTRY32 ProcStruct, MODULEENTRY32 me32, void *data,
     {
         if (isprocess && scan_data->kill)
         {
-            logg(LOGG_INFO, "Unloading program %s from memory\n", modulename);
+            logg(LOGG_INFO, "Unloading program %s from memory\n", modulenameA);
             rc = kill_process(ProcStruct.th32ProcessID);
         }
         else if (scan_data->unload)
         {
-            logg(LOGG_INFO, "Unloading module %s from %s\n", me32.szModule, modulenameA);
+            logg(LOGG_INFO, "Unloading module %ls from %s\n", me32.szModule, modulenameA);
             if ((rc = unload_module(ProcStruct.th32ProcessID, me32.hModule)) == -1)
                 /* CreateProcessThread() is not implemented */
                 goto done;
@@ -869,7 +870,7 @@ int scanmem(struct mem_info *info)
     walkmodules(scanmem_cb, (void *)&data, info);
     free_cache(&data.files);
 
-    logg(LOGG_INFO, "\n *** Scanned %lu processes - %lu modules ***\n",
+    logg(LOGG_INFO, "\n *** Scanned " STDu32 " processes - " STDu32 " modules ***\n",
          data.processes, data.modules);
     logg(LOGG_INFO, " *** Computer Memory Scan Completed ***\n\n");
 
