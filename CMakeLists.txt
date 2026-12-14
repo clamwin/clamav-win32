@@ -18,7 +18,19 @@ set(ENABLE_LEGACY OFF CACHE BOOL "Enable support for legacy Windows Versions")
 
 option(ENABLE_TEST_TOOLS "Enable Test Tools" OFF)
 
+# Visual Studio can target a different architecture from the host processor.
+if(MSVC_C_ARCHITECTURE_ID)
+    string(TOLOWER "${MSVC_C_ARCHITECTURE_ID}" CLAMAV_PROCESSOR)
+else()
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" CLAMAV_PROCESSOR)
+endif()
+
 if(ENABLE_LEGACY)
+    if(CLAMAV_PROCESSOR MATCHES "^(arm|aarch64)")
+        message(FATAL_ERROR "ENABLE_LEGACY is not supported on ARM. Configure with -DENABLE_LEGACY=OFF.")
+    endif()
+
+    enable_language(ASM)
     set(CLAMWIN_WINDOWS_VERSION 0x0501)
     set(CLAMWIN_WINNT_VERSION _WIN32_WINNT=_WIN32_WINNT_WINXP)
 else()
@@ -28,7 +40,12 @@ endif()
 
 set(UNICODE_DEFINES UNICODE _UNICODE)
 
-if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND CLAMAV_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    set(CLAMAV_ARCH aarch64)
+    if(MSVC AND NOT RUST_COMPILER_TARGET)
+        set(RUST_COMPILER_TARGET aarch64-pc-windows-msvc)
+    endif()
+elseif(CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(CLAMAV_ARCH x64)
 elseif(CMAKE_SIZEOF_VOID_P EQUAL 4)
     set(CLAMAV_ARCH x86)

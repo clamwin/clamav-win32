@@ -1,5 +1,3 @@
-enable_language(C ASM)
-
 list(APPEND LEGACY_DEFINES ${CLAMWIN_WINNT_VERSION} ${UNICODE_DEFINES})
 option(LEGACY_TRACE "Enable Compatibility Layer TRACE" OFF)
 

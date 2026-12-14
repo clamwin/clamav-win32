@@ -11,7 +11,7 @@ set(UNRAR_INCLUDES ${UNRAR_DIR} ${CLAMWIN_DIR}/resources)
 
 file(GLOB libclamunrar_headers ${UNRAR_DIR}/*.hpp)
 file(GLOB libclamunrar_win32_sources ${CLAMWIN_DIR}/src/unrar/*.cpp)
-if(CLAMWIN_WINDOWS_VERSION LESS_EQUAL 0x0501)
+if(ENABLE_LEGACY)
     list(APPEND libclamunrar_win32_sources
         ${CLAMWIN_DIR}/src/unrar/forward.S
         ${CLAMWIN_DIR}/src/unrar/legacy.c
@@ -43,20 +43,24 @@ add_library(libclamunrar SHARED
     ${CLAMWIN_DIR}/libclamunrar.def
 )
 
+if(CLAMAV_ARCH STREQUAL "aarch64")
+    target_compile_options(libclamunrar PRIVATE
+        $<$<COMPILE_LANG_AND_ID:CXX,Clang>:-march=armv8-a+crc+crypto>
+    )
+endif()
+
 target_link_options(libclamunrar PRIVATE $<$<C_COMPILER_ID:GNU>:-Wl,--enable-stdcall-fixup>)
 set_target_properties(libclamunrar PROPERTIES DEFINE_SYMBOL "" PREFIX "" OUTPUT_NAME libclamunrar)
 target_include_directories(libclamunrar PRIVATE ${UNRAR_INCLUDES} ${CLAMWIN_DIR}/include)
 target_compile_definitions(libclamunrar PRIVATE ${UNRAR_DEFINES})
 
-if(NOT ENABLE_LEGACY)
-    target_link_libraries(libclamunrar PRIVATE bcrypt)
-endif()
-
-if(CLAMWIN_WINDOWS_VERSION LESS_EQUAL 0x0501)
+if(ENABLE_LEGACY)
     target_link_options(libclamunrar PRIVATE
         $<$<C_COMPILER_ID:MSVC>:/FORCE:MULTIPLE>
         $<$<C_COMPILER_ID:GNU>:-Wl,--allow-multiple-definition>
     )
+else()
+    target_link_libraries(libclamunrar PRIVATE bcrypt)
 endif()
 
 # libclamunrar_iface

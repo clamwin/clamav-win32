@@ -1,9 +1,3 @@
-if(MSVC)
-    enable_language(C CXX ASM_MASM)
-else()
-    enable_language(C CXX ASM)
-endif()
-
 file(GLOB libclamav_sources
     ${CLAMAV_DIR}/libclamav/*.c
     ${CLAMAV_DIR}/libclamav/7z/*.c
@@ -39,14 +33,16 @@ list(APPEND libclamav_win32_sources
     ${CLAMAV_DIR}/win32/compat/w32_stat.c
 )
 
-if(MSVC)
+if(MSVC AND CLAMAV_ARCH MATCHES "^x(86|64)$")
+    # Windows 7 still needs the time and Winsock fallbacks in modern MSVC builds.
+    enable_language(ASM_MASM)
     set_source_files_properties(${CLAMWIN_DIR}/src/dllmain/forward.asm PROPERTIES LANGUAGE ASM_MASM)
     list(APPEND libclamav_win32_sources ${CLAMWIN_DIR}/src/dllmain/forward.asm)
-else()
+elseif(ENABLE_LEGACY)
     list(APPEND libclamav_win32_sources ${CLAMWIN_DIR}/src/dllmain/forward.S)
 endif()
 
-if(CLAMWIN_WINDOWS_VERSION LESS_EQUAL 0x0501 AND CLAMAV_ARCH STREQUAL "x86")
+if(ENABLE_LEGACY AND CLAMAV_ARCH STREQUAL "x86")
     list(APPEND CLAMWIN_DEFINES C_WINDOWS)
 endif()
 
